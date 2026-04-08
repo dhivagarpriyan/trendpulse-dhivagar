@@ -1,52 +1,62 @@
-# task2_data_processing.py
-
-"""
-TrendPulse Task 2
-This script loads JSON data from Task 1,
-cleans it and saves it as CSV file.
-"""
-
-import json
 import pandas as pd
-import glob
+import os
+from datetime import datetime
+
+# File paths
+file_date = datetime.now().strftime("%Y%m%d")
+json_file = f"data/trends_{file_date}.json"
+csv_file = "data/trends_clean.csv"
+
+# 1. Load JSON file into DataFrame
+def main():
+    try:
+        df = pd.read_json(json_file)
+        print(f"Loaded {len(df)} stories from {json_file}")
+    except FileNotFoundError:
+        print(f"File not found: {json_file}")
+        return
+    except ValueError:
+        print("Invalid JSON format.")
+        return
+
+ # 2. Clean the Data
+
+    # Remove duplicate rows based on post_id
+    df = df.drop_duplicates(subset="post_id")
+    print(f"After removing duplicates: {len(df)}")
+
+    # Remove rows with missing required values
+    df = df.dropna(subset=["post_id", "title", "score"])
+    print(f"After removing nulls: {len(df)}")
+
+    # Remove extra spaces from title
+    df["title"] = df["title"].astype(str).str.strip()
+
+    # Convert score and num_comments to integers
+    df["score"] = pd.to_numeric(df["score"], errors="coerce")
+    df["num_comments"] = pd.to_numeric(
+        df["num_comments"], errors="coerce"
+    ).fillna(0)
+
+    df["score"] = df["score"].astype(int)
+    df["num_comments"] = df["num_comments"].astype(int)
+
+    # Remove low-quality stories
+    df = df[df["score"] >= 5]
+    print(f"After removing low scores: {len(df)}")
+
+# 3. Save cleaned data as CSV
+    
+    os.makedirs("data", exist_ok=True)
+
+    df.to_csv(csv_file, index=False)
+
+    print(f"\nSaved {len(df)} rows to {csv_file}")
+
+    # Print stories per category
+    print("\nStories per category:")
+    print(df["category"].value_counts())
 
 
-# find latest json file automatically
-json_files = glob.glob("data/trends_*.json")
-
-latest_file = sorted(json_files)[-1]
-
-print("Loading file:", latest_file)
-
-
-# load json data
-with open(latest_file, "r") as file:
-    data = json.load(file)
-
-
-df = pd.DataFrame(data)
-
-
-# remove duplicate stories
-df.drop_duplicates(subset="post_id", inplace=True)
-
-
-# fill missing numeric values
-df["score"].fillna(0, inplace=True)
-df["num_comments"].fillna(0, inplace=True)
-
-
-# convert to integer type
-df["score"] = df["score"].astype(int)
-df["num_comments"] = df["num_comments"].astype(int)
-
-
-csv_path = "data/cleaned_trends.csv"
-
-
-# save csv file
-df.to_csv(csv_path, index=False)
-
-
-print("CSV file created:", csv_path)
-print("Total rows:", len(df))
+if __name__ == "__main__":
+    main()

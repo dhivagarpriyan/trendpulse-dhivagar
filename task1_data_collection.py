@@ -1,131 +1,144 @@
-# task1_data_collection.py
-
-"""
-TrendPulse Task 1
-This script fetches trending stories from HackerNews API
-and groups them into categories based on keywords.
-"""
-
 import requests
 import json
 import os
 import time
 from datetime import datetime
 
+TOP_STORIES_URL = "https://hacker-news.firebaseio.com/v0/topstories.json"
+STORIES_DETAILS_URL = "https://hacker-news.firebaseio.com/v0/item/{id}.json"
 
-# API links
-top_url = "https://hacker-news.firebaseio.com/v0/topstories.json"
-item_url = "https://hacker-news.firebaseio.com/v0/item/{}.json"
-
-# required header
 headers = {"User-Agent": "TrendPulse/1.0"}
 
-
-# category keywords
-keyword_map = {
-    "technology": ["ai","software","tech","code","computer","data","cloud","api","gpu","llm"],
-    "worldnews": ["war","government","country","president","election","climate","attack","global"],
-    "sports": ["nfl","nba","fifa","sport","game","team","player","league","championship"],
-    "science": ["research","study","space","physics","biology","discovery","nasa","genome"],
-    "entertainment": ["movie","film","music","netflix","game","book","show","award","streaming"]
+categories = {
+    "technology": [
+        "ai", "software", "tech", "code", "computer",
+        "data", "cloud", "api", "gpu", "llm"
+    ],
+    "worldnews": [
+        "war", "government", "country", "president",
+        "election", "climate", "attack", "global"
+    ],
+    "sports": [
+        "nfl", "nba", "fifa", "sport", "game",
+        "team", "player", "league", "championship"
+    ],
+    "science": [
+        "research", "study", "space", "physics",
+        "biology", "discovery", "nasa", "genome"
+    ],
+    "entertainment": [
+        "movie", "film", "music", "netflix",
+        "game", "book", "show", "award", "streaming"
+    ]
 }
 
+def get_category(title):
+    """
+    Check story title WITH  category keywords.
+    Returns matching category name or None.
+    """
+    if not title:
+        return None
 
-stories_list = []
-count_per_category = {cat: 0 for cat in keyword_map}
+    title_lower = title.lower()
 
-timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-
-# function to detect category
-def detect_category(title):
-
-    title = title.lower()
-
-    for category, words in keyword_map.items():
-
-        for word in words:
-
-            if word in title:
+    for category, keywords in categories.items():
+        for keyword in keywords:
+            if keyword.lower() in title_lower:
                 return category
 
     return None
 
+def fetch_top_story_ids():
+    """
+    Fetch first 500 top story IDs from the TOP_STORIES_URL.
+    """
+    try:
+        response = requests.get(TOP_STORIES_URL, headers=headers)
+        response.raise_for_status()
+        return response.json()[:500]
+    except requests.RequestException as e:
+        print(f"Failed to fetch top story IDs: {e}")
+        return []
 
-# get top story ids
-try:
+def fetch_story_details(story_id):
+    """
+    Fetch individual story details using every story's  ID.
+    """
+    try:
+        response = requests.get(
+            STORIES_DETAILS_URL.format(id=story_id),
+            headers=headers
+        )
+        response.raise_for_status()
+        return response.json()
+    except requests.RequestException as e:
+        print(f"Failed to fetch story {story_id}: {e}")
+        return None
 
-    response = requests.get(top_url, headers=headers)
+def main():
+    top_story_ids = fetch_top_story_ids()
 
-    if response.status_code != 200:
-        print("Could not fetch story IDs")
-        exit()
+    if not top_story_ids:
+        print("No stories fetched.")
+        return
 
-    top_ids = response.json()[:500]
+    stories_data = []
+    category_counts = {category: 0 for category in categories}
 
-except Exception as e:
+    current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    print("Error:", e)
-    exit()
+    # Loop through each category
+    for category in categories.keys():
+        print(f"Collecting {category} stories...")
 
+        # Sleep once per category as per instructions given 
+        time.sleep(2)
 
-# collect stories category wise
-for category in keyword_map:
+        for story_id in top_story_ids:
+            # Stop once when the 25 stories collected for this category
+            if category_counts[category] >= 25:
+                break
 
-    print("Collecting:", category)
+            story = fetch_story_details(story_id)
 
-    for story_id in top_ids:
-
-        if count_per_category[category] >= 25:
-            break
-
-        try:
-
-            story = requests.get(
-                item_url.format(story_id),
-                headers=headers
-            ).json()
-
-            if story is None or "title" not in story:
+            if not story:
                 continue
 
-            found_category = detect_category(story["title"])
+            title = story.get("title", "")
 
-            if found_category == category:
+            matched_category = get_category(title)
 
-                stories_list.append({
+            if matched_category == category:
+                extracted_story = {
                     "post_id": story.get("id"),
-                    "title": story.get("title"),
+                    "title": title,
                     "category": category,
                     "score": story.get("score", 0),
                     "num_comments": story.get("descendants", 0),
                     "author": story.get("by", "unknown"),
-                    "collected_at": timestamp
-                })
+                    "collected_at": current_time
+                }
 
-                count_per_category[category] += 1
+                stories_data.append(extracted_story)
+                category_counts[category] += 1
 
-        except:
-            print("Skipping story:", story_id)
+    # Create data folder if the folder doesn't exist
+    os.makedirs("data", exist_ok=True)
 
-    # wait before next category
-    time.sleep(2)
+    # File name with the current date
+    file_date = datetime.now().strftime("%Y%m%d")
+    file_path = f"data/trends_{file_date}.json"
 
+    # Saving JSON file
+    with open(file_path, "w", encoding="utf-8") as file:
+        json.dump(stories_data, file, indent=4)
 
-# create data folder if missing
-if not os.path.exists("data"):
-    os.makedirs("data")
-
-
-date_today = datetime.now().strftime("%Y%m%d")
-
-file_name = f"data/trends_{date_today}.json"
-
-
-# save json file
-with open(file_name, "w", encoding="utf-8") as file:
-    json.dump(stories_list, file, indent=4)
+    print(
+        f"Collected {len(stories_data)} stories. "
+        f"Saved to {file_path}"
+    )
 
 
-print("Collected", len(stories_list), "stories")
-print("Saved file:", file_name)
+if __name__ == "__main__":
+    main()
